@@ -251,131 +251,165 @@ func (m *Model) setCurrent() {
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case readDirMsg:
-		if msg.id != m.id {
-			break
-		}
-		m.files = msg.entries
-		m.max = maxInt(m.max, m.Height-1)
-
-		m.setCurrent()
-
+		m.handleReadDir(msg)
 	case tea.WindowSizeMsg:
-		if m.AutoHeight {
-			m.Height = msg.Height - marginBottom
-		}
-		m.max = m.Height - 1
+		m.handleWindowSize(msg)
 	case tea.KeyMsg:
-		switch {
-		case key.Matches(msg, m.KeyMap.GoToTop):
-			m.selected = 0
-			m.min = 0
-			m.max = m.Height - 1
-
-			m.setCurrent()
-		case key.Matches(msg, m.KeyMap.GoToLast):
-			m.selected = len(m.files) - 1
-			m.min = len(m.files) - m.Height
-			m.max = len(m.files) - 1
-
-			m.setCurrent()
-		case key.Matches(msg, m.KeyMap.Down):
-			m.selected++
-			if m.selected >= len(m.files) {
-				m.selected = len(m.files) - 1
-			}
-			if m.selected > m.max {
-				m.min++
-				m.max++
-			}
-			m.setCurrent()
-		case key.Matches(msg, m.KeyMap.Up):
-			m.selected--
-			if m.selected < 0 {
-				m.selected = 0
-			}
-			if m.selected < m.min {
-				m.min--
-				m.max--
-			}
-			m.setCurrent()
-		case key.Matches(msg, m.KeyMap.PageDown):
-			m.selected += m.Height
-			if m.selected >= len(m.files) {
-				m.selected = len(m.files) - 1
-			}
-			m.min += m.Height
-			m.max += m.Height
-
-			if m.max >= len(m.files) {
-				m.max = len(m.files) - 1
-				m.min = m.max - m.Height
-			}
-			m.setCurrent()
-		case key.Matches(msg, m.KeyMap.PageUp):
-			m.selected -= m.Height
-			if m.selected < 0 {
-				m.selected = 0
-			}
-			m.min -= m.Height
-			m.max -= m.Height
-
-			if m.min < 0 {
-				m.min = 0
-				m.max = m.min + m.Height
-			}
-			m.setCurrent()
-		case key.Matches(msg, m.KeyMap.Back):
-			m.CurrentDirectory = filepath.Dir(m.CurrentDirectory)
-			if m.selectedStack.Length() > 0 {
-				m.selected, m.min, m.max = m.popView()
-			} else {
-				m.selected = 0
-				m.min = 0
-				m.max = m.Height - 1
-			}
-			return m, m.readDir(m.CurrentDirectory, m.ShowHidden)
-		case key.Matches(msg, m.KeyMap.Open):
-			if len(m.files) == 0 {
-				break
-			}
-
-			f := m.files[m.selected]
-			info, err := f.Info()
-			if err != nil {
-				break
-			}
-			isSymlink := info.Mode()&os.ModeSymlink != 0
-			isDir := f.IsDir()
-
-			if isSymlink {
-				symlinkPath, _ := filepath.EvalSymlinks(filepath.Join(m.CurrentDirectory, f.Name()))
-				info, err := os.Stat(symlinkPath)
-				if err != nil {
-					break
-				}
-				if info.IsDir() {
-					isDir = true
-				}
-			}
-
-			if (!isDir && m.FileAllowed) || (isDir && m.DirAllowed) {
-				// Select the current path as the selection
-				m.Path = filepath.Join(m.CurrentDirectory, f.Name())
-			}
-
-			if !isDir {
-				break
-			}
-
-			m.CurrentDirectory = filepath.Join(m.CurrentDirectory, f.Name())
-			m.pushView(m.selected, m.min, m.max)
-			m.selected = 0
-			m.min = 0
-			m.max = m.Height - 1
-			return m, m.readDir(m.CurrentDirectory, m.ShowHidden)
+		next, cmd := m.handleKey(msg)
+		if cmd != nil {
+			return next, cmd
 		}
+		m = next
 	}
 	return m, nil
+}
+
+func (m *Model) handleReadDir(msg readDirMsg) {
+	if msg.id != m.id {
+		return
+	}
+	m.files = msg.entries
+	m.max = maxInt(m.max, m.Height-1)
+	m.setCurrent()
+}
+
+func (m *Model) handleWindowSize(msg tea.WindowSizeMsg) {
+	if m.AutoHeight {
+		m.Height = msg.Height - marginBottom
+	}
+	m.max = m.Height - 1
+}
+
+func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
+	switch {
+	case key.Matches(msg, m.KeyMap.GoToTop):
+		m.selectTop()
+	case key.Matches(msg, m.KeyMap.GoToLast):
+		m.selectLast()
+	case key.Matches(msg, m.KeyMap.Down):
+		m.moveSelection(1)
+	case key.Matches(msg, m.KeyMap.Up):
+		m.moveSelection(-1)
+	case key.Matches(msg, m.KeyMap.PageDown):
+		m.pageSelection(1)
+	case key.Matches(msg, m.KeyMap.PageUp):
+		m.pageSelection(-1)
+	case key.Matches(msg, m.KeyMap.Back):
+		return m.goBack()
+	case key.Matches(msg, m.KeyMap.Open):
+		return m.openSelection()
+	}
+	return m, nil
+}
+
+func (m *Model) selectTop() {
+	m.selected = 0
+	m.min = 0
+	m.max = m.Height - 1
+	m.setCurrent()
+}
+
+func (m *Model) selectLast() {
+	m.selected = len(m.files) - 1
+	m.min = len(m.files) - m.Height
+	m.max = len(m.files) - 1
+	m.setCurrent()
+}
+
+func (m *Model) moveSelection(delta int) {
+	m.selected += delta
+	if m.selected < 0 {
+		m.selected = 0
+	}
+	if m.selected >= len(m.files) {
+		m.selected = len(m.files) - 1
+	}
+	if m.selected < m.min {
+		m.min--
+		m.max--
+	}
+	if m.selected > m.max {
+		m.min++
+		m.max++
+	}
+	m.setCurrent()
+}
+
+func (m *Model) pageSelection(direction int) {
+	m.selected += direction * m.Height
+	m.min += direction * m.Height
+	m.max += direction * m.Height
+
+	if m.selected < 0 {
+		m.selected = 0
+	}
+	if m.selected >= len(m.files) {
+		m.selected = len(m.files) - 1
+	}
+	if m.min < 0 {
+		m.min = 0
+		m.max = m.min + m.Height
+	}
+	if m.max >= len(m.files) {
+		m.max = len(m.files) - 1
+		m.min = m.max - m.Height
+	}
+	m.setCurrent()
+}
+
+func (m Model) goBack() (Model, tea.Cmd) {
+	m.CurrentDirectory = filepath.Dir(m.CurrentDirectory)
+	if m.selectedStack.Length() > 0 {
+		m.selected, m.min, m.max = m.popView()
+	} else {
+		m.selected = 0
+		m.min = 0
+		m.max = m.Height - 1
+	}
+	return m, m.readDir(m.CurrentDirectory, m.ShowHidden)
+}
+
+func (m Model) openSelection() (Model, tea.Cmd) {
+	if len(m.files) == 0 {
+		return m, nil
+	}
+
+	f := m.files[m.selected]
+	isDir, ok := m.entryIsDirectory(f)
+	if !ok {
+		return m, nil
+	}
+
+	if (!isDir && m.FileAllowed) || (isDir && m.DirAllowed) {
+		m.Path = filepath.Join(m.CurrentDirectory, f.Name())
+	}
+	if !isDir {
+		return m, nil
+	}
+
+	m.CurrentDirectory = filepath.Join(m.CurrentDirectory, f.Name())
+	m.pushView(m.selected, m.min, m.max)
+	m.selected = 0
+	m.min = 0
+	m.max = m.Height - 1
+	return m, m.readDir(m.CurrentDirectory, m.ShowHidden)
+}
+
+func (m Model) entryIsDirectory(f os.DirEntry) (bool, bool) {
+	info, err := f.Info()
+	if err != nil {
+		return false, false
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		return f.IsDir(), true
+	}
+
+	symlinkPath, _ := filepath.EvalSymlinks(filepath.Join(m.CurrentDirectory, f.Name()))
+	info, err = os.Stat(symlinkPath)
+	if err != nil {
+		return false, false
+	}
+	return info.IsDir(), true
 }
 
 // View returns the view of the file picker.
@@ -389,47 +423,7 @@ func (m Model) View() string {
 		if i < m.min || i > m.max {
 			continue
 		}
-
-		var symlinkPath string
-		info, _ := f.Info()
-		isSymlink := info.Mode()&os.ModeSymlink != 0
-		name := f.Name()
-
-		if isSymlink {
-			symlinkPath, _ = filepath.EvalSymlinks(filepath.Join(m.CurrentDirectory, name))
-		}
-
-		disabled := !m.CanSelect(name) && !f.IsDir()
-
-		if m.selected == i {
-			selected := ""
-			selected += " " + name
-			if isSymlink {
-				selected += " → " + symlinkPath
-			}
-			if disabled {
-				s.WriteString(m.Styles.DisabledSelected.Render(trim(m.cursor+selected, m.Width)))
-			} else {
-				s.WriteString(m.Styles.Selected.Render(trim(m.cursor+selected, m.Width)))
-			}
-			s.WriteRune('\n')
-			continue
-		}
-
-		style := m.Styles.File
-		if f.IsDir() {
-			style = m.Styles.Directory
-		} else if isSymlink {
-			style = m.Styles.Symlink
-		} else if disabled {
-			style = m.Styles.DisabledFile
-		}
-
-		fileName := name
-		if isSymlink {
-			fileName += " → " + symlinkPath
-		}
-		s.WriteString(style.Render(trim("  "+fileName, m.Width)))
+		s.WriteString(m.renderEntry(i, f))
 		s.WriteRune('\n')
 	}
 
@@ -438,6 +432,44 @@ func (m Model) View() string {
 	}
 
 	return s.String()
+}
+
+func (m Model) renderEntry(index int, f os.DirEntry) string {
+	name, isSymlink := m.entryName(f)
+	disabled := !m.CanSelect(f.Name()) && !f.IsDir()
+
+	if m.selected == index {
+		return m.renderSelectedEntry(name, disabled)
+	}
+
+	style := m.Styles.File
+	if f.IsDir() {
+		style = m.Styles.Directory
+	} else if isSymlink {
+		style = m.Styles.Symlink
+	} else if disabled {
+		style = m.Styles.DisabledFile
+	}
+	return style.Render(trim("  "+name, m.Width))
+}
+
+func (m Model) entryName(f os.DirEntry) (string, bool) {
+	name := f.Name()
+	info, err := f.Info()
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return name, false
+	}
+
+	symlinkPath, _ := filepath.EvalSymlinks(filepath.Join(m.CurrentDirectory, name))
+	return name + " → " + symlinkPath, true
+}
+
+func (m Model) renderSelectedEntry(name string, disabled bool) string {
+	selected := " " + name
+	if disabled {
+		return m.Styles.DisabledSelected.Render(trim(m.cursor+selected, m.Width))
+	}
+	return m.Styles.Selected.Render(trim(m.cursor+selected, m.Width))
 }
 
 // DidSelectDisabledFile returns whether a user tried to select a disabled file

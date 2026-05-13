@@ -47,7 +47,6 @@ func NewRootCommand() (*cobra.Command, error) {
 		fPaths         []string
 		userHomeDir    string
 		configFilePath string
-		configPathFull string
 
 		// root
 		plainOutput bool
@@ -71,36 +70,15 @@ Its findings can be printed to stdout, written to files, or presented via a TUI/
 		SilenceUsage: true,
 		Args:         cobra.MinimumNArgs(1),
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-			configPathFull = expandTilde(configFilePath, userHomeDir)
-
-			if filepath.Ext(configPathFull) != ".toml" {
-				return errConfigFileExtIncorrect
-			}
-			_, err := os.Stat(configPathFull)
-
-			fl := cmd.Flags()
-			if fl != nil {
-				cf := fl.Lookup("config-path")
-				if cf != nil && cf.Changed && errors.Is(err, fs.ErrNotExist) {
-					return errConfigFileDoesntExist
-				}
-			}
-
 			var v *viper.Viper
-			v, err = initializeConfig(cmd, configPathFull)
+			var err error
+			v, err = loadCommandConfig(cmd, configFilePath, userHomeDir)
 			if err != nil {
 				return err
 			}
 
-			calledAs := cmd.CalledAs()
-			if calledAs == "tui" {
-				// pretty ugly hack to get around the fact that
-				// v.GetStringSlice("view_file_command") always seems to prioritize the config file
-				if len(tuiViewFileCmdInput) > 0 && len(tuiViewFileCmdInput[0]) > 0 && !strings.HasPrefix(tuiViewFileCmdInput[0], "[") {
-					tuiViewFileCmd = tuiViewFileCmdInput
-				} else {
-					tuiViewFileCmd = v.GetStringSlice("view-file-command")
-				}
+			if cmd.CalledAs() == "tui" {
+				tuiViewFileCmd = resolveTUIViewFileCommand(tuiViewFileCmdInput, v)
 				return nil
 			}
 
@@ -192,6 +170,32 @@ Its findings can be printed to stdout, written to files, or presented via a TUI/
 	rootCmd.CompletionOptions.DisableDefaultCmd = true
 
 	return rootCmd, nil
+}
+
+func loadCommandConfig(cmd *cobra.Command, configFilePath string, userHomeDir string) (*viper.Viper, error) {
+	configPathFull := expandTilde(configFilePath, userHomeDir)
+	if filepath.Ext(configPathFull) != ".toml" {
+		return nil, errConfigFileExtIncorrect
+	}
+
+	_, err := os.Stat(configPathFull)
+	fl := cmd.Flags()
+	if fl != nil {
+		cf := fl.Lookup("config-path")
+		if cf != nil && cf.Changed && errors.Is(err, fs.ErrNotExist) {
+			return nil, errConfigFileDoesntExist
+		}
+	}
+
+	return initializeConfig(cmd, configPathFull)
+}
+
+func resolveTUIViewFileCommand(input []string, v *viper.Viper) []string {
+	// Work around viper prioritizing config values over explicit string-slice input.
+	if len(input) > 0 && len(input[0]) > 0 && !strings.HasPrefix(input[0], "[") {
+		return input
+	}
+	return v.GetStringSlice("view-file-command")
 }
 
 func initializeConfig(cmd *cobra.Command, configFile string) (*viper.Viper, error) {
