@@ -15,6 +15,8 @@ func InitialModel(config Config) Model {
 		".py",
 		".rs",
 		".scala",
+		".ts",
+		".tsx",
 	}
 
 	var unsupportedFTMsg strings.Builder
