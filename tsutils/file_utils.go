@@ -25,6 +25,8 @@ func getFileExtension(filePath string) (FileType, error) {
 		ft = FTRust
 	case "scala":
 		ft = FTScala
+	case "ts", "tsx":
+		ft = FTTypeScript
 	default:
 		return FTNone, ErrFilePathIncorrect
 	}

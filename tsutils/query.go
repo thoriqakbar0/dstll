@@ -65,6 +65,20 @@ func GetLayout(resultsChan chan<- Result, filePath string) {
 				elements = append(elements, r.Results...)
 			}
 		}
+	case FTTypeScript:
+		typesChan := make(chan Result)
+		fnChan := make(chan Result)
+		chans := []chan Result{typesChan, fnChan}
+
+		go getTypeScriptTypes(typesChan, fContent)
+		go getTypeScriptFuncs(fnChan, fContent)
+
+		for _, ch := range chans {
+			r := <-ch
+			if r.Err == nil {
+				elements = append(elements, r.Results...)
+			}
+		}
 	default:
 		return
 	}

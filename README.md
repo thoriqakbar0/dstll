@@ -32,6 +32,7 @@ aliases, enums, etc.
 - ![python](https://img.shields.io/badge/python-grey?logo=python)
 - ![rust](https://img.shields.io/badge/rust-grey?logo=rust)
 - ![scala 2](https://img.shields.io/badge/scala-grey?logo=scala)
+- ![typescript](https://img.shields.io/badge/typescript-grey?logo=typescript)
 - more to come
 
 💾 Installation

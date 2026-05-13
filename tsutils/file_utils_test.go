@@ -34,6 +34,16 @@ func TestGetFileExtension(t *testing.T) {
 			filePath: ".dir/file.go",
 			expected: FTGo,
 		},
+		{
+			name:     "a typescript file",
+			filePath: "dir/file.ts",
+			expected: FTTypeScript,
+		},
+		{
+			name:     "a typescript react file",
+			filePath: "dir/file.tsx",
+			expected: FTTypeScript,
+		},
 
 		// FAILURES
 		{

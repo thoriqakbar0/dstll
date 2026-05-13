@@ -20,4 +20,5 @@ const (
 	FTPython
 	FTRust
 	FTScala
+	FTTypeScript
 )
